@@ -273,31 +273,36 @@ public class ValidarSugestaoAutomatica {
 
         /*
          * Verifica se o professor já possui outra
-         * alocação no mesmo dia e horário.
+         * alocação no mesmo dia com horário que se
+         * sobrepõe ao do bloco (não só o mesmo bloco).
          */
-        boolean possuiSobreposicao = entity.getId() == null
-                ? alocacaoRepository.existsByProfessorIdAndDiaSemanaAndBlocoHorarioId(
-                        professorId, diaSemana, horarioId)
-                : alocacaoRepository.existsByProfessorIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
-                        professorId, diaSemana, horarioId, entity.getId());
+        boolean possuiSobreposicao =
+                alocacaoRepository.existsConflitoProfessorHorario(
+                        professorId,
+                        diaSemana,
+                        blocoHorario.getHoraInicio(),
+                        blocoHorario.getHoraFim(),
+                        entity.getId());
 
         return !possuiSobreposicao;
     }
 
     /**
      * Verifica rapidamente se a turma já possui
-     * uma alocação no dia e bloco analisados.
+     * uma alocação no dia com horário que se
+     * sobrepõe ao do bloco analisado.
      */
     private boolean turmaPossuiConflito(
             Alocacao entity,
             DiaSemana diaSemana,
             BlocoHorario blocoHorario) {
 
-        return entity.getId() == null
-                ? alocacaoRepository.existsConflitoTurmaHorario(
-                        entity.getTurma().getId(), diaSemana, blocoHorario.getId())
-                : alocacaoRepository.existsByTurmaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
-                        entity.getTurma().getId(), diaSemana, blocoHorario.getId(), entity.getId());
+        return alocacaoRepository.existsConflitoTurmaHorario(
+                entity.getTurma().getId(),
+                diaSemana,
+                blocoHorario.getHoraInicio(),
+                blocoHorario.getHoraFim(),
+                entity.getId());
     }
 
     /**

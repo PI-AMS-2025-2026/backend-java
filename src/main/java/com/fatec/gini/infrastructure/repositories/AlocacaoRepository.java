@@ -1,5 +1,6 @@
 package com.fatec.gini.infrastructure.repositories;
 
+import java.time.LocalTime;
 import java.util.List;
 
 import org.springframework.data.domain.Page;
@@ -13,28 +14,65 @@ import com.fatec.gini.domain.entities.DiaSemana;
 
 public interface AlocacaoRepository extends JpaRepository<Alocacao, Long> {
 
-    /**
-     * REGRA DE CONFLITO: "A sala já está ocupada?"
-     * Este método pergunta ao banco de dados: "Existe algum registro onde esta
-     * SALA,
-     * neste DIA e neste HORÁRIO já apareça?". Se sim, ele responde TRUE
-     * (verdadeiro).
+
+    /*
+     * REGRAS DE CONFLITO (sala, professor e turma).
+     *
+     * O conflito é pela SOBREPOSIÇÃO REAL de horário no mesmo dia, e não pelo
+     * id do bloco: há blocos de 45 e de 50 minutos que se sobrepõem (ex.:
+     * 07:40-08:30 e 07:50-08:35). Dois intervalos [inicio, fim) se sobrepõem
+     * quando cada um começa antes de o outro terminar; blocos apenas
+     * encostados (um termina às 08:30 e o outro começa às 08:30) não conflitam.
+     *
+     * alocacaoId é opcional: na edição, ignora a própria alocação.
      */
-    boolean existsBySalaIdAndDiaSemanaAndBlocoHorarioId(Long salaId, DiaSemana diaSemana, Long blocoHorarioId);
+    @Query("""
+            SELECT COUNT(a) > 0
+            FROM Alocacao a
+            WHERE a.sala.id = :salaId
+              AND a.diaSemana = :diaSemana
+              AND a.blocoHorario.horaInicio < :horaFim
+              AND a.blocoHorario.horaFim > :horaInicio
+              AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+            """)
+    boolean existsConflitoSalaHorario(
+            @Param("salaId") Long salaId,
+            @Param("diaSemana") DiaSemana diaSemana,
+            @Param("horaInicio") LocalTime horaInicio,
+            @Param("horaFim") LocalTime horaFim,
+            @Param("alocacaoId") Long alocacaoId);
 
-    boolean existsBySalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(Long salaId, DiaSemana diaSemana,
-            Long blocoHorarioId, Long alocacaoId);
+    @Query("""
+            SELECT COUNT(a) > 0
+            FROM Alocacao a
+            WHERE a.professor.id = :professorId
+              AND a.diaSemana = :diaSemana
+              AND a.blocoHorario.horaInicio < :horaFim
+              AND a.blocoHorario.horaFim > :horaInicio
+              AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+            """)
+    boolean existsConflitoProfessorHorario(
+            @Param("professorId") Long professorId,
+            @Param("diaSemana") DiaSemana diaSemana,
+            @Param("horaInicio") LocalTime horaInicio,
+            @Param("horaFim") LocalTime horaFim,
+            @Param("alocacaoId") Long alocacaoId);
 
-    /**
-     * REGRA DE CONFLITO: "O professor já está dando aula?"
-     * Mesma lógica: pergunta se o PROFESSOR (professor) já tem algo marcado para
-     * aquele exato momento.
-     */
-    boolean existsByProfessorIdAndDiaSemanaAndBlocoHorarioId(Long professorId, DiaSemana diaSemana,
-            Long blocoHorarioId);
-
-    boolean existsByProfessorIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(Long professorId, DiaSemana diaSemana,
-            Long blocoHorarioId, Long alocacaoId);
+    @Query("""
+            SELECT COUNT(a) > 0
+            FROM Alocacao a
+            WHERE a.turma.id = :turmaId
+              AND a.diaSemana = :diaSemana
+              AND a.blocoHorario.horaInicio < :horaFim
+              AND a.blocoHorario.horaFim > :horaInicio
+              AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+            """)
+    boolean existsConflitoTurmaHorario(
+            @Param("turmaId") Long turmaId,
+            @Param("diaSemana") DiaSemana diaSemana,
+            @Param("horaInicio") LocalTime horaInicio,
+            @Param("horaFim") LocalTime horaFim,
+            @Param("alocacaoId") Long alocacaoId);
 
     /**
      * REGRA DE DUPLICIDADE: "A alocação já existe com os mesmos vínculos?"
@@ -82,20 +120,6 @@ public interface AlocacaoRepository extends JpaRepository<Alocacao, Long> {
             @Param("cursoId") Long cursoId,
             Pageable pageable);
 
-    @Query("""
-                SELECT COUNT(a) > 0
-                FROM Alocacao a
-                WHERE a.turma.id = :idTurma
-                AND a.diaSemana = :diaSemana
-                AND a.blocoHorario.id = :idBlocoHorario
-            """)
-    boolean existsConflitoTurmaHorario(
-            @Param("idTurma") Long idTurma,
-            @Param("diaSemana") DiaSemana diaSemana,
-            @Param("idBlocoHorario") Long idBlocoHorario);
-
-    boolean existsByTurmaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(Long turmaId, DiaSemana diaSemana,
-            Long blocoHorarioId, Long alocacaoId);
 
     /* existence checks used by delete validations */
     boolean existsByDisciplinaId(Long disciplinaId);
