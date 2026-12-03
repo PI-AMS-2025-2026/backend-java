@@ -3,6 +3,7 @@ package com.fatec.gini.domain.services.usecase.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalTime;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 
 import com.fatec.gini.domain.entities.Alocacao;
+import com.fatec.gini.domain.entities.BlocoHorario;
 import com.fatec.gini.domain.entities.DiaSemana;
 import com.fatec.gini.domain.entities.DisponibilidadeProfessor;
 import com.fatec.gini.domain.entities.ProfessorDisciplina;
@@ -228,6 +230,93 @@ class AlocacaoFluxoIntegracaoTest {
         entityManager.flush();
         entityManager.clear();
         assertThat(alocacoes.findById(salva.getId()).orElseThrow().getProfessor().getId()).isEqualTo(4L);
+    }
+
+    /*
+     * Blocos de 45 e 50 minutos se sobrepõem sem terem o mesmo id. O bloco 1
+     * do data.sql é 13:20-14:10 (50 min); o de teste, 13:30-14:15 (45 min).
+     */
+    private BlocoHorario blocoSobrepostoAoBloco1() {
+        var bloco = blocos.findById(1L).orElseThrow();
+        assertThat(bloco.getHoraInicio()).isEqualTo(LocalTime.of(13, 20));
+        assertThat(bloco.getHoraFim()).isEqualTo(LocalTime.of(14, 10));
+        return blocos.saveAndFlush(new BlocoHorario(LocalTime.of(13, 30), LocalTime.of(14, 15), 45));
+    }
+
+    @Test
+    void consultasDeConflitoConsideramSobreposicaoRealDeHorario() {
+        var salva = criarAlocacao.executar(alocacao(5L), 1L);
+        entityManager.flush();
+
+        var dia = DiaSemana.SEGUNDA;
+        var sobreposto = new LocalTime[] { LocalTime.of(13, 30), LocalTime.of(14, 15) };
+        var encostado = new LocalTime[] { LocalTime.of(14, 10), LocalTime.of(15, 0) };
+        var antes = new LocalTime[] { LocalTime.of(12, 30), LocalTime.of(13, 20) };
+
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
+        assertThat(alocacoes.existsConflitoTurmaHorario(1L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
+        assertThat(alocacoes.existsConflitoProfessorHorario(5L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
+
+        // Intervalos apenas encostados não conflitam.
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, encostado[0], encostado[1], null)).isFalse();
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, antes[0], antes[1], null)).isFalse();
+        // Outro dia não conflita.
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, DiaSemana.TERÇA, sobreposto[0], sobreposto[1], null))
+                .isFalse();
+        // Na edição, a própria alocação é ignorada.
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], salva.getId()))
+                .isFalse();
+    }
+
+    @Test
+    void rejeitaSalaOcupadaPorBlocoDeOutraDuracaoQueSeSobrepoe() {
+        var bloco45 = blocoSobrepostoAoBloco1();
+        var professor = professores.findById(4L).orElseThrow();
+        professorDisciplinas.save(new ProfessorDisciplina(professor, disciplinas.findById(4L).orElseThrow()));
+        disponibilidades.save(new DisponibilidadeProfessor(professor, DiaSemana.SEGUNDA, bloco45));
+        criarAlocacao.executar(alocacao(5L), 1L);
+
+        assertThatThrownBy(() -> criarAlocacao.executar(
+                alocacao(5L, 4L, 5L, 4L, DiaSemana.SEGUNDA, bloco45.getId(), 2L), 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("já está ocupada");
+    }
+
+    @Test
+    void rejeitaTurmaEProfessorEmBlocoDeOutraDuracaoQueSeSobrepoe() {
+        var bloco45 = blocoSobrepostoAoBloco1();
+        var professor5 = professores.findById(5L).orElseThrow();
+        disponibilidades.save(new DisponibilidadeProfessor(professor5, DiaSemana.SEGUNDA, bloco45));
+        criarAlocacao.executar(alocacao(5L), 1L);
+
+        // Mesmo professor (5), outra turma (5), outra sala (2).
+        assertThatThrownBy(() -> criarAlocacao.executar(
+                alocacao(5L, 4L, 2L, 5L, DiaSemana.SEGUNDA, bloco45.getId(), 2L), 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Professor já está alocado");
+
+        // Mesma turma (1), outro professor (4), outra sala (2).
+        var professor4 = professores.findById(4L).orElseThrow();
+        professorDisciplinas.save(new ProfessorDisciplina(professor4, disciplinas.findById(4L).orElseThrow()));
+        disponibilidades.save(new DisponibilidadeProfessor(professor4, DiaSemana.SEGUNDA, bloco45));
+        assertThatThrownBy(() -> criarAlocacao.executar(
+                alocacao(1L, 4L, 2L, 4L, DiaSemana.SEGUNDA, bloco45.getId(), 2L), 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("turma já possui");
+    }
+
+    @Test
+    void aceitaBlocoQueApenasEncostaNoOcupado() {
+        var professor = professores.findById(4L).orElseThrow();
+        var bloco2 = blocos.findById(2L).orElseThrow();
+        assertThat(bloco2.getHoraInicio()).isEqualTo(LocalTime.of(14, 10));
+        professorDisciplinas.save(new ProfessorDisciplina(professor, disciplinas.findById(4L).orElseThrow()));
+        disponibilidades.save(new DisponibilidadeProfessor(professor, DiaSemana.SEGUNDA, bloco2));
+        criarAlocacao.executar(alocacao(5L), 1L);
+
+        var salva = criarAlocacao.executar(alocacao(5L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 2L, 2L), 1L);
+
+        assertThat(salva.getId()).isNotNull();
     }
 
     private Alocacao alocacao(Long salaId) {

@@ -3,6 +3,7 @@ package com.fatec.gini.domain.services.usecase.read;
 import org.springframework.stereotype.Service;
 
 import com.fatec.gini.domain.entities.Alocacao;
+import com.fatec.gini.domain.entities.BlocoHorario;
 import com.fatec.gini.domain.entities.DiaSemana;
 import com.fatec.gini.infrastructure.repositories.AlocacaoRepository;
 import com.fatec.gini.infrastructure.repositories.DisponibilidadeProfessorRepository;
@@ -33,7 +34,7 @@ public class ValidarDisponibilidadeProfessorUseCase {
         var professorId = entity.getProfessor().getId();
 
         temDisponibilidadeDiaHorario(professorId, diaSemana, horario);
-        temSobreposicaoAtividades(professorId, diaSemana, horario, entity.getId());
+        temSobreposicaoAtividades(professorId, diaSemana, entity.getBlocoHorario(), entity.getId());
     }
 
     private void temDisponibilidadeDiaHorario(Long professorId, DiaSemana diaSemana, Long horarioId) {
@@ -45,11 +46,16 @@ public class ValidarDisponibilidadeProfessorUseCase {
         }
     }
 
-    private void temSobreposicaoAtividades(Long professorId, DiaSemana diaSemana, Long horarioId, Long alocacaoId) {
-        boolean temSobreposicao = alocacaoId == null
-                ? alocacaoRepository.existsByProfessorIdAndDiaSemanaAndBlocoHorarioId(professorId, diaSemana, horarioId)
-                : alocacaoRepository.existsByProfessorIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
-                        professorId, diaSemana, horarioId, alocacaoId);
+    /**
+     * Conflito pela sobreposição real de horário no mesmo dia, e não pelo id
+     * do bloco (blocos de 45 e 50 minutos podem se sobrepor). Na edição, a
+     * própria alocação é ignorada. A disponibilidade continua por bloco,
+     * porque é cadastrada bloco a bloco.
+     */
+    private void temSobreposicaoAtividades(Long professorId, DiaSemana diaSemana, BlocoHorario bloco,
+            Long alocacaoId) {
+        boolean temSobreposicao = alocacaoRepository.existsConflitoProfessorHorario(
+                professorId, diaSemana, bloco.getHoraInicio(), bloco.getHoraFim(), alocacaoId);
 
         if (temSobreposicao) {
             throw new BusinessException("Professor já está alocado em outra turma/disciplina neste dia e horário.");

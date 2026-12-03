@@ -16,19 +16,19 @@ public class ValidarConflitoSalaBlocoHorarioUseCase {
     private final  AlocacaoRepository repository;
 
     /**
-     * Valida se já existe uma alocação para a mesma sala,
-     * no mesmo dia da semana e horário.
-     * 
+     * Valida se já existe uma alocação para a mesma sala, no mesmo dia da
+     * semana, com horário que se sobrepõe ao do bloco informado (blocos de
+     * 45 e 50 minutos podem se sobrepor mesmo tendo ids diferentes). Na
+     * edição, a própria alocação é ignorada.
+     *
      * Caso exista conflito, uma BusinessException será lançada.
      */
     public void executar(Alocacao entity) {
 
-        // Verifica no banco se a sala já está ocupada
-        boolean salaOcupada = entity.getId() == null
-                ? repository.existsBySalaIdAndDiaSemanaAndBlocoHorarioId(
-                        entity.getSala().getId(), entity.getDiaSemana(), entity.getBlocoHorario().getId())
-                : repository.existsBySalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
-                        entity.getSala().getId(), entity.getDiaSemana(), entity.getBlocoHorario().getId(), entity.getId());
+        var bloco = entity.getBlocoHorario();
+        boolean salaOcupada = repository.existsConflitoSalaHorario(
+                entity.getSala().getId(), entity.getDiaSemana(),
+                bloco.getHoraInicio(), bloco.getHoraFim(), entity.getId());
 
         // Lança exceção caso exista conflito de alocação
         if (salaOcupada) {
