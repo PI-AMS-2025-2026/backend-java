@@ -34,7 +34,8 @@ public class ValidarDisponibilidadeProfessorUseCase {
         var professorId = entity.getProfessor().getId();
 
         temDisponibilidadeDiaHorario(professorId, diaSemana, horario);
-        temSobreposicaoAtividades(professorId, diaSemana, entity.getBlocoHorario(), entity.getId());
+        temSobreposicaoAtividades(professorId, diaSemana, entity.getBlocoHorario(), entity.getId(),
+                PeriodoReferencia.de(entity));
     }
 
     private void temDisponibilidadeDiaHorario(Long professorId, DiaSemana diaSemana, Long horarioId) {
@@ -53,9 +54,10 @@ public class ValidarDisponibilidadeProfessorUseCase {
      * porque é cadastrada bloco a bloco.
      */
     private void temSobreposicaoAtividades(Long professorId, DiaSemana diaSemana, BlocoHorario bloco,
-            Long alocacaoId) {
+            Long alocacaoId, PeriodoReferencia periodo) {
         boolean temSobreposicao = alocacaoRepository.existsConflitoProfessorHorario(
-                professorId, diaSemana, bloco.getHoraInicio(), bloco.getHoraFim(), alocacaoId);
+                professorId, diaSemana, bloco.getHoraInicio(), bloco.getHoraFim(), alocacaoId,
+                periodo.inicioConsulta(), periodo.fimConsulta());
 
         if (temSobreposicao) {
             throw new BusinessException("Professor já está alocado em outra turma/disciplina neste dia e horário.");
