@@ -1,5 +1,6 @@
 package com.fatec.gini.infrastructure.repositories;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -25,61 +26,92 @@ public interface AlocacaoRepository extends JpaRepository<Alocacao, Long> {
      * encostados (um termina às 08:30 e o outro começa às 08:30) não conflitam.
      *
      * alocacaoId é opcional: na edição, ignora a própria alocação.
+     *
+     * Só contam alocações de quadros ATIVOS cujo período de atividade se
+     * sobrepõe em datas ao período [inicio, fim] do quadro em validação.
+     * Versões inativas (ex.: a origem de uma cópia) e períodos sem interseção
+     * (ex.: semestre seguinte) não ocupam horário. Períodos que coexistem
+     * (SEMESTRAL e ANUAL do mesmo ano) continuam conflitando. Datas nulas do
+     * período contam como sobrepostas; inicio/fim nunca são nulos (ver
+     * PeriodoReferencia.inicioConsulta/fimConsulta).
      */
     @Query("""
             SELECT COUNT(a) > 0
             FROM Alocacao a
+            JOIN a.quadroHorario q
+            JOIN q.periodoAtividadeQuadro p
             WHERE a.sala.id = :salaId
               AND a.diaSemana = :diaSemana
               AND a.blocoHorario.horaInicio < :horaFim
               AND a.blocoHorario.horaFim > :horaInicio
               AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+              AND q.status = com.fatec.gini.domain.models.Status.ATIVO
+              AND (p.dataInicio IS NULL OR p.dataInicio <= :fim)
+              AND (p.dataFim IS NULL OR p.dataFim >= :inicio)
             """)
     boolean existsConflitoSalaHorario(
             @Param("salaId") Long salaId,
             @Param("diaSemana") DiaSemana diaSemana,
             @Param("horaInicio") LocalTime horaInicio,
             @Param("horaFim") LocalTime horaFim,
-            @Param("alocacaoId") Long alocacaoId);
+            @Param("alocacaoId") Long alocacaoId,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 
     @Query("""
             SELECT COUNT(a) > 0
             FROM Alocacao a
+            JOIN a.quadroHorario q
+            JOIN q.periodoAtividadeQuadro p
             WHERE a.professor.id = :professorId
               AND a.diaSemana = :diaSemana
               AND a.blocoHorario.horaInicio < :horaFim
               AND a.blocoHorario.horaFim > :horaInicio
               AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+              AND q.status = com.fatec.gini.domain.models.Status.ATIVO
+              AND (p.dataInicio IS NULL OR p.dataInicio <= :fim)
+              AND (p.dataFim IS NULL OR p.dataFim >= :inicio)
             """)
     boolean existsConflitoProfessorHorario(
             @Param("professorId") Long professorId,
             @Param("diaSemana") DiaSemana diaSemana,
             @Param("horaInicio") LocalTime horaInicio,
             @Param("horaFim") LocalTime horaFim,
-            @Param("alocacaoId") Long alocacaoId);
+            @Param("alocacaoId") Long alocacaoId,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 
     @Query("""
             SELECT COUNT(a) > 0
             FROM Alocacao a
+            JOIN a.quadroHorario q
+            JOIN q.periodoAtividadeQuadro p
             WHERE a.turma.id = :turmaId
               AND a.diaSemana = :diaSemana
               AND a.blocoHorario.horaInicio < :horaFim
               AND a.blocoHorario.horaFim > :horaInicio
               AND (:alocacaoId IS NULL OR a.id <> :alocacaoId)
+              AND q.status = com.fatec.gini.domain.models.Status.ATIVO
+              AND (p.dataInicio IS NULL OR p.dataInicio <= :fim)
+              AND (p.dataFim IS NULL OR p.dataFim >= :inicio)
             """)
     boolean existsConflitoTurmaHorario(
             @Param("turmaId") Long turmaId,
             @Param("diaSemana") DiaSemana diaSemana,
             @Param("horaInicio") LocalTime horaInicio,
             @Param("horaFim") LocalTime horaFim,
-            @Param("alocacaoId") Long alocacaoId);
+            @Param("alocacaoId") Long alocacaoId,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 
     /**
-     * REGRA DE DUPLICIDADE: "A alocação já existe com os mesmos vínculos?"
-     * Verifica se já existe alocação com os mesmos ids de turma, disciplina, sala,
-     * dia da semana e horário.
+     * REGRA DE DUPLICIDADE: "A alocação já existe com os mesmos vínculos
+     * neste quadro?" Duplicidade é dentro do mesmo quadro: entre quadros, os
+     * conflitos de turma, sala e professor já cobrem (e uma cópia de quadro
+     * tem, por definição, as mesmas aulas da origem).
      */
-    boolean existsByTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioId(
+    boolean existsByQuadroHorarioIdAndTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioId(
+            Long quadroHorarioId,
             Long turmaId,
             Long disciplinaId,
             Long salaId,
@@ -87,11 +119,11 @@ public interface AlocacaoRepository extends JpaRepository<Alocacao, Long> {
             Long blocoHorarioId);
 
     /**
-     * REGRA DE DUPLICIDADE (ATUALIZAÇÃO):
-     * mesma verificação de duplicidade, desconsiderando a própria alocação em
-     * edição.
+     * REGRA DE DUPLICIDADE (ATUALIZAÇÃO): mesma verificação, desconsiderando a
+     * própria alocação em edição.
      */
-    boolean existsByTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
+    boolean existsByQuadroHorarioIdAndTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
+            Long quadroHorarioId,
             Long turmaId,
             Long disciplinaId,
             Long salaId,
@@ -134,12 +166,43 @@ public interface AlocacaoRepository extends JpaRepository<Alocacao, Long> {
 
     boolean existsByProfessorId(Long professorId);
 
-    /* metodo para a implementação da validação das 11h e carga horaria maxima: */
-    List<Alocacao> findByProfessorIdAndDiaSemana(
-        Long professorId,
-        DiaSemana diaSemana);
+    /*
+     * Carga diária máxima e interjornada do professor: mesma regra de período
+     * das consultas de conflito (só quadros ATIVOS com período sobreposto).
+     */
+    @Query("""
+            SELECT a
+            FROM Alocacao a
+            JOIN FETCH a.blocoHorario
+            JOIN a.quadroHorario q
+            JOIN q.periodoAtividadeQuadro p
+            WHERE a.professor.id = :professorId
+              AND a.diaSemana = :diaSemana
+              AND q.status = com.fatec.gini.domain.models.Status.ATIVO
+              AND (p.dataInicio IS NULL OR p.dataInicio <= :fim)
+              AND (p.dataFim IS NULL OR p.dataFim >= :inicio)
+            """)
+    List<Alocacao> findAtivasPorProfessorEDia(
+            @Param("professorId") Long professorId,
+            @Param("diaSemana") DiaSemana diaSemana,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 
-    List<Alocacao> findByProfessorId(Long professorId);
+    @Query("""
+            SELECT a
+            FROM Alocacao a
+            JOIN FETCH a.blocoHorario
+            JOIN a.quadroHorario q
+            JOIN q.periodoAtividadeQuadro p
+            WHERE a.professor.id = :professorId
+              AND q.status = com.fatec.gini.domain.models.Status.ATIVO
+              AND (p.dataInicio IS NULL OR p.dataInicio <= :fim)
+              AND (p.dataFim IS NULL OR p.dataFim >= :inicio)
+            """)
+    List<Alocacao> findAtivasPorProfessor(
+            @Param("professorId") Long professorId,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
 
     @Query("""
                 SELECT a

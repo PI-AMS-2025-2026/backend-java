@@ -282,7 +282,9 @@ public class ValidarSugestaoAutomatica {
                         diaSemana,
                         blocoHorario.getHoraInicio(),
                         blocoHorario.getHoraFim(),
-                        entity.getId());
+                        entity.getId(),
+                        PeriodoReferencia.de(entity).inicioConsulta(),
+                        PeriodoReferencia.de(entity).fimConsulta());
 
         return !possuiSobreposicao;
     }
@@ -297,12 +299,15 @@ public class ValidarSugestaoAutomatica {
             DiaSemana diaSemana,
             BlocoHorario blocoHorario) {
 
+        var periodo = PeriodoReferencia.de(entity);
         return alocacaoRepository.existsConflitoTurmaHorario(
                 entity.getTurma().getId(),
                 diaSemana,
                 blocoHorario.getHoraInicio(),
                 blocoHorario.getHoraFim(),
-                entity.getId());
+                entity.getId(),
+                periodo.inicioConsulta(),
+                periodo.fimConsulta());
     }
 
     /**

@@ -136,6 +136,33 @@ class CopiarQuadroHorarioUseCaseTest {
         verify(alocacaoRepository, never()).saveAll(anyList());
     }
 
+    @Test
+    void recusaCopiarQuadroAtivoParaPeriodoComDatasSobrepostas() {
+        Curso curso = new Curso();
+        curso.setId(7L);
+        Turma turma = new Turma();
+        turma.setId(8L);
+        turma.setCurso(curso);
+        PeriodoAtividadeQuadro semestral = periodo(10L);
+        semestral.setDataInicio(java.time.LocalDate.of(2026, 2, 1));
+        semestral.setDataFim(java.time.LocalDate.of(2026, 6, 30));
+        PeriodoAtividadeQuadro anual = periodo(20L);
+        anual.setDataInicio(java.time.LocalDate.of(2026, 2, 1));
+        anual.setDataFim(java.time.LocalDate.of(2026, 12, 18));
+        QuadroHorario origem = quadro(1L, 1, turma, curso, semestral);
+        QuadroHorario dadosDestino = new QuadroHorario();
+        dadosDestino.setPeriodoAtividadeQuadro(anual);
+
+        when(quadroRepository.findById(1L)).thenReturn(Optional.of(origem));
+        when(alocacaoRepository.findByQuadroHorarioId(1L)).thenReturn(List.of(new Alocacao()));
+
+        assertThatThrownBy(() -> useCase.executar(1L, dadosDestino))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Inative o quadro de origem");
+        verify(quadroRepository, never()).save(any(QuadroHorario.class));
+        verify(alocacaoRepository, never()).saveAll(anyList());
+    }
+
     private PeriodoAtividadeQuadro periodo(long id) {
         PeriodoAtividadeQuadro periodo = new PeriodoAtividadeQuadro();
         periodo.setId(id);

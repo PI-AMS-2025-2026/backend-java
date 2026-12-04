@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fatec.gini.domain.entities.Alocacao;
 import com.fatec.gini.domain.entities.QuadroHorario;
 import com.fatec.gini.domain.models.Status;
+import com.fatec.gini.domain.services.usecase.read.PeriodoReferencia;
 import com.fatec.gini.domain.services.usecase.read.ValidarCopiarQuadroHorarioUseCase;
 import com.fatec.gini.domain.services.usecase.read.ValidarCursoAtivoUseCase;
 import com.fatec.gini.infrastructure.repositories.AlocacaoRepository;
@@ -67,6 +68,23 @@ public class CopiarQuadroHorarioUseCase {
         validarCopiaGradeHorariaUseCase
                 .validarRegrasParaCopiaDeGrade(
                         alocacoesAnteriores);
+
+        /*
+         * A cópia não revalida conflitos. Se a origem continua ATIVA e o
+         * período de destino se sobrepõe ao dela, as duas versões da mesma
+         * turma ocupariam os mesmos horários ao mesmo tempo. Só bloqueia com
+         * as datas dos dois períodos conhecidas: sem elas não há como saber
+         * (e o mesmo período com origem ativa já é barrado mais abaixo por
+         * validarQuadroAtivoDuplicado).
+         */
+        PeriodoReferencia periodoOrigem = PeriodoReferencia.de(gradeAnterior);
+        PeriodoReferencia periodoDestino = PeriodoReferencia.de(dadosNovaGrade);
+        if (gradeAnterior.getStatus() == Status.ATIVO
+                && periodoOrigem.completo() && periodoDestino.completo()
+                && periodoOrigem.sobrepoe(periodoDestino)) {
+            throw new BusinessException(
+                    "Inative o quadro de origem antes de copiá-lo para um período que se sobrepõe ao dele.");
+        }
 
         /*
          * Cria uma nova entidade.

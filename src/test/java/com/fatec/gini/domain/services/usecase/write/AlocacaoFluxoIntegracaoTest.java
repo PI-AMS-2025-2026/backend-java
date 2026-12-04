@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalTime;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,12 @@ import com.fatec.gini.domain.entities.QuadroHorario;
 import com.fatec.gini.domain.entities.PeriodoAtividadeQuadro;
 import com.fatec.gini.domain.services.QuadroHorarioService;
 import com.fatec.gini.domain.services.AlocacaoService;
+import com.fatec.gini.domain.services.usecase.read.PeriodoReferencia;
 import com.fatec.gini.dto.alocacao.AlocacaoRequest;
 import com.fatec.gini.dto.id.LongDTO;
 import com.fatec.gini.dto.quadroHorario.QuadroHorarioRequest;
 import com.fatec.gini.domain.models.Status;
+import com.fatec.gini.domain.models.TipoPeridoAtividadeQuadro;
 import com.fatec.gini.infrastructure.repositories.AlocacaoRepository;
 import com.fatec.gini.infrastructure.repositories.DisciplinaRepository;
 import com.fatec.gini.infrastructure.repositories.SalaRepository;
@@ -253,18 +256,18 @@ class AlocacaoFluxoIntegracaoTest {
         var encostado = new LocalTime[] { LocalTime.of(14, 10), LocalTime.of(15, 0) };
         var antes = new LocalTime[] { LocalTime.of(12, 30), LocalTime.of(13, 20) };
 
-        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
-        assertThat(alocacoes.existsConflitoTurmaHorario(1L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
-        assertThat(alocacoes.existsConflitoProfessorHorario(5L, dia, sobreposto[0], sobreposto[1], null)).isTrue();
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta())).isTrue();
+        assertThat(alocacoes.existsConflitoTurmaHorario(1L, dia, sobreposto[0], sobreposto[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta())).isTrue();
+        assertThat(alocacoes.existsConflitoProfessorHorario(5L, dia, sobreposto[0], sobreposto[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta())).isTrue();
 
         // Intervalos apenas encostados não conflitam.
-        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, encostado[0], encostado[1], null)).isFalse();
-        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, antes[0], antes[1], null)).isFalse();
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, encostado[0], encostado[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta())).isFalse();
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, antes[0], antes[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta())).isFalse();
         // Outro dia não conflita.
-        assertThat(alocacoes.existsConflitoSalaHorario(5L, DiaSemana.TERÇA, sobreposto[0], sobreposto[1], null))
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, DiaSemana.TERÇA, sobreposto[0], sobreposto[1], null, PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta()))
                 .isFalse();
         // Na edição, a própria alocação é ignorada.
-        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], salva.getId()))
+        assertThat(alocacoes.existsConflitoSalaHorario(5L, dia, sobreposto[0], sobreposto[1], salva.getId(), PeriodoReferencia.SEM_FILTRO.inicioConsulta(), PeriodoReferencia.SEM_FILTRO.fimConsulta()))
                 .isFalse();
     }
 
@@ -317,6 +320,149 @@ class AlocacaoFluxoIntegracaoTest {
         var salva = criarAlocacao.executar(alocacao(5L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 2L, 2L), 1L);
 
         assertThat(salva.getId()).isNotNull();
+    }
+
+    /*
+     * Cópia de quadro e períodos: só alocações de quadros ATIVOS com período
+     * sobreposto em datas ocupam horário. Os quadros dos testes ficam no
+     * período 2026/2 (ago-dez) do data.sql; 2026/1 (fev-jun) não se sobrepõe a
+     * ele e um ANUAL 2026 (fev-dez) se sobrepõe.
+     */
+    private PeriodoAtividadeQuadro periodo(int ano, int numero, TipoPeridoAtividadeQuadro tipo,
+            LocalDate inicio, LocalDate fim) {
+        return entityManager.createQuery("""
+                SELECT p FROM PeriodoAtividadeQuadro p
+                WHERE p.ano = :ano AND p.periodo = :periodo AND p.tipoPeridoAtividadeQuadro = :tipo
+                """, PeriodoAtividadeQuadro.class)
+                .setParameter("ano", ano).setParameter("periodo", numero).setParameter("tipo", tipo)
+                .getResultStream().findFirst().orElseGet(() -> {
+                    var novo = new PeriodoAtividadeQuadro(ano, numero, inicio, fim, Status.ATIVO);
+                    novo.setTipoPeridoAtividadeQuadro(tipo);
+                    entityManager.persist(novo);
+                    entityManager.flush();
+                    return novo;
+                });
+    }
+
+    private PeriodoAtividadeQuadro periodoAnualSobreposto() {
+        return periodo(2026, 1, TipoPeridoAtividadeQuadro.ANUAL, LocalDate.of(2026, 2, 1), LocalDate.of(2026, 12, 18));
+    }
+
+    private PeriodoAtividadeQuadro periodoSemSobreposicao() {
+        var periodo = periodo(2026, 1, TipoPeridoAtividadeQuadro.SEMESTRAL, null, null);
+        var referencia = quadros.findById(2L).orElseThrow().getPeriodoAtividadeQuadro();
+        assertThat(periodo.getDataFim()).isBefore(referencia.getDataInicio());
+        return periodo;
+    }
+
+    private QuadroHorario quadroAtivo(Long turmaId, PeriodoAtividadeQuadro periodo) {
+        var turma = turmas.findById(turmaId).orElseThrow();
+        var quadro = new QuadroHorario(1, Status.ATIVO);
+        quadro.setTurma(turma);
+        quadro.setCurso(turma.getCurso());
+        quadro.setPeriodoAtividadeQuadro(periodo);
+        quadro.setDataCriacao(java.time.LocalDateTime.now());
+        return quadros.saveAndFlush(quadro);
+    }
+
+    private Alocacao alocacaoNoQuadro(Alocacao base, QuadroHorario quadro) {
+        return new Alocacao(base.getTurma(), base.getDisciplina(), base.getSala(), base.getProfessor(),
+                base.getDiaSemana(), base.getBlocoHorario(), quadro);
+    }
+
+    private QuadroHorarioRequest requisicaoCopia(QuadroHorario origem, PeriodoAtividadeQuadro destino) {
+        return new QuadroHorarioRequest(1, Status.ATIVO, new LongDTO(origem.getCurso().getId()),
+                new LongDTO(origem.getTurma().getId()), new LongDTO(destino.getId()));
+    }
+
+    private void vincularProfessor4AoBlocoDeSegunda(Long blocoId) {
+        var professor = professores.findById(4L).orElseThrow();
+        var disciplina = disciplinas.findById(4L).orElseThrow();
+        if (!professorDisciplinas.existsByProfessorIdAndDisciplinaId(4L, 4L)) {
+            professorDisciplinas.save(new ProfessorDisciplina(professor, disciplina));
+        }
+        disponibilidades.save(new DisponibilidadeProfessor(professor, DiaSemana.SEGUNDA,
+                blocos.findById(blocoId).orElseThrow()));
+    }
+
+    @Test
+    void novaVersaoNoMesmoPeriodoPodeSerEditadaApesarDaVersaoInativa() {
+        vincularProfessor4AoBlocoDeSegunda(1L);
+        vincularProfessor4AoBlocoDeSegunda(2L);
+        var aulaA = criarAlocacao.executar(alocacao(5L), 1L);                                   // bloco 1
+        criarAlocacao.executar(alocacao(1L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 2L, 2L), 1L);       // bloco 2
+        var v1 = aulaA.getQuadroHorario();
+        entityManager.flush();
+
+        quadroService.inativar(v1.getId());
+        var v2 = quadroService.copiar(v1.getId(), requisicaoCopia(v1, v1.getPeriodoAtividadeQuadro()));
+        entityManager.flush();
+        var copiadas = alocacoes.findByQuadroHorarioId(v2.id());
+        assertThat(copiadas).hasSize(2);
+        var aulaA2 = copiadas.stream().filter(a -> a.getBlocoHorario().getId().equals(1L)).findFirst().orElseThrow();
+        var aulaB2 = copiadas.stream().filter(a -> a.getBlocoHorario().getId().equals(2L)).findFirst().orElseThrow();
+
+        // Editar no próprio lugar: a "gêmea" da v1 (inativa) não conta como conflito nem duplicidade.
+        assertThat(atualizarAlocacao.executar(aulaA2.getId(), alocacao(5L), 1L).getId()).isEqualTo(aulaA2.getId());
+
+        // A carga do professor não soma a versão inativa.
+        var periodoV1 = v1.getPeriodoAtividadeQuadro();
+        assertThat(alocacoes.findAtivasPorProfessorEDia(5L, DiaSemana.SEGUNDA,
+                periodoV1.getDataInicio(), periodoV1.getDataFim())).hasSize(1);
+
+        // Mover B para o horário que A ocupa na v1 (inativa), depois de tirar A da v2.
+        alocacoes.deleteById(aulaA2.getId());
+        entityManager.flush();
+        var movida = atualizarAlocacao.executar(aulaB2.getId(),
+                alocacao(1L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 1L, 2L), 1L);
+        assertThat(movida.getBlocoHorario().getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void copiaAtivaParaPeriodoSemSobreposicaoPodeSerEditada() {
+        var aula = criarAlocacao.executar(alocacao(5L), 1L);
+        var origem = aula.getQuadroHorario();
+        entityManager.flush();
+
+        var copia = quadroService.copiar(origem.getId(), requisicaoCopia(origem, periodoSemSobreposicao()));
+        entityManager.flush();
+        var quadroCopia = quadros.findById(copia.id()).orElseThrow();
+        var copiada = alocacoes.findByQuadroHorarioId(copia.id()).getFirst();
+
+        // A origem continua ATIVA, mas em outro período: não ocupa o horário da cópia.
+        assertThat(origem.getStatus()).isEqualTo(Status.ATIVO);
+        var editada = atualizarAlocacao.executar(copiada.getId(), alocacaoNoQuadro(alocacao(5L), quadroCopia), 1L);
+        assertThat(editada.getId()).isEqualTo(copiada.getId());
+    }
+
+    @Test
+    void periodosQueSeSobrepoemContinuamConflitando() {
+        vincularProfessor4AoBlocoDeSegunda(1L);
+        criarAlocacao.executar(alocacao(5L), 1L);                     // turma 1, sala 5, segunda, bloco 1 (2026/2)
+
+        // Turma 5 num quadro ANUAL 2026 (fev-dez), mesma sala e horário: conflito.
+        var anual = quadroAtivo(5L, periodoAnualSobreposto());
+        assertThatThrownBy(() -> criarAlocacao.executar(
+                alocacaoNoQuadro(alocacao(5L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 1L, 2L), anual), 1L))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("já está ocupada");
+
+        // Mesma situação num período sem sobreposição (2026/1, fev-jun): aceita.
+        quadros.delete(anual);
+        var semestreAnterior = quadroAtivo(5L, periodoSemSobreposicao());
+        var salva = criarAlocacao.executar(
+                alocacaoNoQuadro(alocacao(5L, 4L, 5L, 4L, DiaSemana.SEGUNDA, 1L, 2L), semestreAnterior), 1L);
+        assertThat(salva.getId()).isNotNull();
+    }
+
+    @Test
+    void recusaCopiarQuadroAtivoParaPeriodoQueSeSobrepoe() {
+        var origem = criarAlocacao.executar(alocacao(5L), 1L).getQuadroHorario();
+        entityManager.flush();
+
+        assertThatThrownBy(() -> quadroService.copiar(origem.getId(), requisicaoCopia(origem, periodoAnualSobreposto())))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Inative o quadro de origem");
     }
 
     private Alocacao alocacao(Long salaId) {

@@ -26,9 +26,11 @@ public class ValidarConflitoSalaBlocoHorarioUseCase {
     public void executar(Alocacao entity) {
 
         var bloco = entity.getBlocoHorario();
+        var periodo = PeriodoReferencia.de(entity);
         boolean salaOcupada = repository.existsConflitoSalaHorario(
                 entity.getSala().getId(), entity.getDiaSemana(),
-                bloco.getHoraInicio(), bloco.getHoraFim(), entity.getId());
+                bloco.getHoraInicio(), bloco.getHoraFim(), entity.getId(),
+                periodo.inicioConsulta(), periodo.fimConsulta());
 
         // Lança exceção caso exista conflito de alocação
         if (salaOcupada) {
