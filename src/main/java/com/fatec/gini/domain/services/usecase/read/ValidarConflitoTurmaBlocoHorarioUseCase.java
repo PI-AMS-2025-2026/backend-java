@@ -26,9 +26,11 @@ public class ValidarConflitoTurmaBlocoHorarioUseCase {
         // Conflito por sobreposição real de horário no mesmo dia (não pelo id
         // do bloco); na edição, a própria alocação é ignorada.
         var bloco = entity.getBlocoHorario();
+        var periodo = PeriodoReferencia.de(entity);
         boolean conflito = repository.existsConflitoTurmaHorario(
                 entity.getTurma().getId(), entity.getDiaSemana(),
-                bloco.getHoraInicio(), bloco.getHoraFim(), entity.getId());
+                bloco.getHoraInicio(), bloco.getHoraFim(), entity.getId(),
+                periodo.inicioConsulta(), periodo.fimConsulta());
 
         if (conflito) {
             throw new BusinessException("A turma já possui uma alocação neste dia/horário");

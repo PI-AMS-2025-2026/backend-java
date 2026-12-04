@@ -29,7 +29,7 @@ import lombok.RequiredArgsConstructor;
  * <li>usuário/professor</li>
  * <li>diaSemana</li>
  * <li>horário</li>
- * <li>quadroHorario</li>
+ * <li>quadroHorario (a duplicidade é sempre dentro do mesmo quadro)</li>
  * </ul>
  * 
  * <p>
@@ -45,7 +45,8 @@ public class ValidarDuplicidadeAlocacaoUseCase {
 
     public void executarCriacao(Alocacao entity) {
         boolean existeDuplicidade = alocacaoRepository
-                .existsByTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioId(
+                .existsByQuadroHorarioIdAndTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioId(
+                        entity.getQuadroHorario().getId(),
                         entity.getTurma().getId(),
                         entity.getDisciplina().getId(),
                         entity.getSala().getId(),
@@ -60,7 +61,8 @@ public class ValidarDuplicidadeAlocacaoUseCase {
 
     public void executarAtualizacao(Alocacao entity) {
         boolean existeDuplicidade = alocacaoRepository
-                .existsByTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
+                .existsByQuadroHorarioIdAndTurmaIdAndDisciplinaIdAndSalaIdAndDiaSemanaAndBlocoHorarioIdAndIdNot(
+                        entity.getQuadroHorario().getId(),
                         entity.getTurma().getId(),
                         entity.getDisciplina().getId(),
                         entity.getSala().getId(),

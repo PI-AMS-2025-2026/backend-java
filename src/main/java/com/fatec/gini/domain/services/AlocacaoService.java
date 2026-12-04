@@ -288,6 +288,13 @@ public class AlocacaoService {
         alocacaoSimulada.getProfessor().setId(request.professor().id());
         alocacaoSimulada.setDiaSemana(request.diaSemana());
         alocacaoSimulada.setBlocoHorario(blocoHorario);
+        // Na edição, o quadro da alocação existente define o período de
+        // referência da carga do professor. Sem ele, contam todas as
+        // alocações de quadros ATIVOS.
+        if (request.alocacaoId() != null) {
+            repository.findById(request.alocacaoId())
+                    .ifPresent(existente -> alocacaoSimulada.setQuadroHorario(existente.getQuadroHorario()));
+        }
 
         try {
             if (!disponibilidadeProfessorRepository.verificarDisponibilidadeProfessor(

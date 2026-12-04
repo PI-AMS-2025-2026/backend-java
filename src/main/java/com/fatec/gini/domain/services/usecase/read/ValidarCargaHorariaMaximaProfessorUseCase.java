@@ -54,7 +54,9 @@ public class ValidarCargaHorariaMaximaProfessorUseCase {
         private void validarCargaHorariaDiaria(Long professorId, DiaSemana diaSemana, Alocacao alocacaoAtual) {
 
                 List<Alocacao> alocacoes = new ArrayList<>(
-                                alocacaoRepository.findByProfessorIdAndDiaSemana(professorId, diaSemana));
+                                alocacaoRepository.findAtivasPorProfessorEDia(professorId, diaSemana,
+                                                periodoReferencia(alocacaoAtual).inicioConsulta(),
+                                                periodoReferencia(alocacaoAtual).fimConsulta()));
 
                 if (alocacaoAtual != null) {
                         alocacoes.removeIf(alocacao -> Objects.equals(alocacao.getId(), alocacaoAtual.getId()));
@@ -70,6 +72,14 @@ public class ValidarCargaHorariaMaximaProfessorUseCase {
                         throw new BusinessException(
                                         "A carga horária máxima diária do professor foi excedida.");
                 }
+        }
+
+        /*
+         * Só contam alocações de quadros ATIVOS com período sobreposto ao do
+         * quadro da alocação analisada; sem quadro, todas as de quadros ATIVOS.
+         */
+        private PeriodoReferencia periodoReferencia(Alocacao alocacaoAtual) {
+                return PeriodoReferencia.de(alocacaoAtual);
         }
 
         private long duracaoEmMinutos(Alocacao alocacao) {
@@ -95,7 +105,9 @@ public class ValidarCargaHorariaMaximaProfessorUseCase {
         private void validarDescansoMinimo11Horas(Long professorId, DiaSemana diaSemana, Alocacao alocacaoAtual) {
 
                 List<Alocacao> alocacoesProfessor = new ArrayList<>(
-                                alocacaoRepository.findByProfessorId(professorId));
+                                alocacaoRepository.findAtivasPorProfessor(professorId,
+                                                periodoReferencia(alocacaoAtual).inicioConsulta(),
+                                                periodoReferencia(alocacaoAtual).fimConsulta()));
 
                 List<Alocacao> aulasDiaAtual = alocacoesProfessor.stream()
                                 .filter(alocacao -> alocacao.getDiaSemana() == diaSemana)
